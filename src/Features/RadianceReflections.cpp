@@ -404,6 +404,10 @@ void RadianceReflections::UpdateTerrainBounds()
 	boundsSource.copy_from(source);  // retain identity, including after failure; retry on next map or shader reset
 	try {
 		const auto& height = terrain.texHeightMap->desc;
+		// Both shader paths trust bit 64 only after a matching bounds texture is built.
+		// Terrain Shadows exposes mip zero; the bounded trace requires bilinear cells.
+		if (height.Width < 2 || height.Height < 2)
+			return;
 		D3D11_TEXTURE2D_DESC desc{};
 		desc.Width = (height.Width + 15) / 16;
 		desc.Height = (height.Height + 15) / 16;
@@ -422,6 +426,8 @@ void RadianceReflections::UpdateTerrainBounds()
 		uav.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
 		tex->CreateSRV(srv);
 		tex->CreateUAV(uav);
+		if (!tex->srv || !tex->uav)
+			return;
 		auto* context = globals::d3d::context;
 		ID3D11UnorderedAccessView* output = tex->uav.get();
 		context->CSSetShaderResources(0, 1, &source);
@@ -551,7 +557,9 @@ void RadianceReflections::Draw()
 	// RC's resolved GI lights rough surfaces: stable, because RC's screen cascades and temporal resolve
 	// carry it, where the world probes alone drift as their surface cache ages out of view.
 	ID3D11ShaderResourceView* rcLight = settings.WorldProbes ? probes.composite : nullptr;
-	cb.ProbeFlags = settings.WorldProbes ? ((probes.interiorInfo ? 1u : 0u) | (probes.farLayer && probes.farSky > 0.0f ? 2u : 0u) | (rcLight ? 4u : 0u)) : 0u;
+	const bool rcDirectional = rcLight && probes.cascade1 && probes.cascade1Share && probes.cascadeStrength > 0.0f;
+	cb.RcStrength = rcDirectional ? probes.cascadeStrength : 0.0f;
+	cb.ProbeFlags = settings.WorldProbes ? ((probes.interiorInfo ? 1u : 0u) | (probes.farLayer && probes.farSky > 0.0f ? 2u : 0u) | (rcLight ? 4u : 0u) | (rcDirectional ? 8u : 0u)) : 0u;
 	auto& terrain = globals::features::terrainShadows;
 	const bool terrainReady = settings.Terrain && !Util::IsInterior() && terrain.loaded && terrain.IsHeightMapReady() && terrain.texHeightMap;
 	ID3D11ShaderResourceView* terrainHeight = terrainReady ? terrain.texHeightMap->srv.get() : nullptr;
@@ -656,14 +664,15 @@ void RadianceReflections::Draw()
 		ID3D11UnorderedAccessView* uavs[] = { texReflection->uav.get(), texHitDist->uav.get(), texSource[current]->uav.get() };
 		context->CSSetShaderResources(0, 17, srvs);
 		context->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
-		ID3D11ShaderResourceView* extras[] = { sunProbes, bounds, capturePos, captureRaw, texRayInfo->srv.get() };
-		context->CSSetShaderResources(18, 5, extras);
+		ID3D11ShaderResourceView* extras[] = { sunProbes, bounds, capturePos, captureRaw, texRayInfo->srv.get(),
+			rcDirectional ? probes.cascade1 : nullptr, rcDirectional ? probes.cascade1Share : nullptr };
+		context->CSSetShaderResources(18, 7, extras);
 		context->CSSetShaderResources(61, 1, &sunTr);
 		context->CSSetShaderResources(76, 2, iblViews);
 		context->CSSetShader(resolveCS.get(), nullptr, 0);
 		context->Dispatch((workW + 7) / 8, (workH + 7) / 8, 1);
 		unbind();
-		context->CSSetShaderResources(18, 5, nullSRVs);
+		context->CSSetShaderResources(18, 7, nullSRVs);
 		context->CSSetShaderResources(61, 1, nullSRVs);
 		context->CSSetShaderResources(76, 2, nullSRVs);
 	}
@@ -711,9 +720,10 @@ void RadianceReflections::Draw()
 	// Upsample to full resolution for the deferred composite.
 	{
 		CS_GPU_PASS("RadianceReflections::Pack");
-		ID3D11ShaderResourceView* srvs[] = { Util::GetCurrentSceneDepthSRV(), depth->srv.get(), result->srv.get(), texNormalRough->srv.get(), texHitDist->srv.get() };
+		ID3D11ShaderResourceView* srvs[] = { Util::GetCurrentSceneDepthSRV(), depth->srv.get(), result->srv.get(), texNormalRough->srv.get(), texHitDist->srv.get(),
+			Util::AsReal(rts[NORMALROUGHNESS].SRV) };
 		ID3D11UnorderedAccessView* uavs[] = { texPacked->uav.get() };
-		context->CSSetShaderResources(0, 5, srvs);
+		context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
 		context->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
 		context->CSSetShader(packCS.get(), nullptr, 0);
 		context->Dispatch((fullW + 7) / 8, (fullH + 7) / 8, 1);
@@ -833,9 +843,10 @@ void RadianceReflections::OnDraw()
 			cb.farBounce = probes.farBounce;
 			std::copy(std::begin(probes.albedoOrigin), std::end(probes.albedoOrigin), cb.albedoOrigin);
 		}
-		if (terrainBounds && boundsSource.get() == views[0]) {
+		if (views[0] && terrainBounds && boundsSource.get() == views[0]) {
 			views[2] = terrainBounds->srv.get();
-			cb.flags |= 64u;
+			if (views[2])
+				cb.flags |= 64u;
 		}
 		if (terrain.IsShadowMapReady())
 			cb.flags |= 2u;

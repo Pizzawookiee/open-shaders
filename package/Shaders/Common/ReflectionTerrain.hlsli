@@ -123,16 +123,8 @@ float ReflectionGap(Texture2D<float> heights, SamplerState samp, float3 p)
 		gap = p.z - ReflectionTerrainHeightAtUV(heights, samp, uv);
 	return gap;
 }
-// Select the fallback before entering either trace. Do not query unbound bounds.
-bool ReflectionTerrainBoundsReady(Texture2D<float> heights, Texture2D<float> bounds, bool enabled)
-{
-	[branch] if (!enabled) return false;
-	uint w = 0u, h = 0u, bw = 0u, bh = 0u;
-	heights.GetDimensions(w, h);
-	bounds.GetDimensions(bw, bh);
-	return w >= 2u && h >= 2u && bw == (w + 15u) / 16u && bh == (h + 15u) / 16u;
-}
-
+// Callers select the bounded tracer only when the CPU has published a matching
+// bounds SRV (bit 64). Otherwise use TraceReflectionTerrain without a bounds SRV.
 float TraceReflectionTerrainBounded(Texture2D<float> heights, Texture2D<float> bounds, SamplerState samp,
 	float3 origin, float3 ray, float maxDist, uint steps)
 {

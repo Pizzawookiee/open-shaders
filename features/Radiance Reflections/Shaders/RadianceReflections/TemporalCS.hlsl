@@ -188,7 +188,10 @@ float SlopeAxis(float centre, float before, float after)
 	Reprojection history = (Reprojection)0;
 	[branch] if (HistoryWeight > 0)
 	{
-		const float2 prevUV = uv + MotionVectors.SampleLevel(samplerPointClamp, uv * FullUVScale, 0);
+		uint2 motionSize;
+		MotionVectors.GetDimensions(motionSize.x, motionSize.y);
+		const uint2 motionPixel = min((uint2)pixel * 2 + 1, min(motionSize, FullSize) - 1);
+		const float2 prevUV = uv + MotionVectors.Load(int3(motionPixel, 0));
 		const float2 source = CurrentSource[pixel];
 		const uint kind = ReflectionSourceKind(source);
 		const float hitT = HitDist[pixel];

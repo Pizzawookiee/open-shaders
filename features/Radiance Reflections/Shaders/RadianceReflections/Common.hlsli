@@ -47,7 +47,7 @@ cbuffer RRPerPass : register(b1)
 	int2 AlbedoOrigin;
 	uint2 FullSize;
 	float3 CaptureDelta;
-	float CapturePadding;
+	float RcStrength;  // Radiance Cascades' indirect-light multiplier
 };
 
 SamplerState samplerPointClamp : register(s0);

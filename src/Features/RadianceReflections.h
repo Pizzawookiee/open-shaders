@@ -111,7 +111,7 @@ private:
 		int AlbedoOrigin[2];
 		uint FullSize[2];
 		float CaptureDelta[3];
-		float CapturePadding;
+		float RcStrength;
 	};
 	static_assert(sizeof(PassCB) == 176, "RRPerPass layout must match HLSL");
 

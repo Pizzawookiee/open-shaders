@@ -23,6 +23,9 @@ namespace EnvironmentLighting
 		std::uint32_t frame = 0;
 		bool valid = false;
 		ID3D11ShaderResourceView* composite = nullptr;
+		ID3D11ShaderResourceView* cascade1 = nullptr;
+		ID3D11ShaderResourceView* cascade1Share = nullptr;
+		float cascadeStrength = 0;
 	};
 
 	bool HasProbeShaders();

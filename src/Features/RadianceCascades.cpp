@@ -1289,6 +1289,11 @@ void RadianceCascades::DrawFrame(const SkylightingInputs& skylighting)
 		std::copy(std::begin(albedoOrigin), std::end(albedoOrigin), probeSources.albedoOrigin);
 	}
 	// Publish only after all uploads/dispatches and cleanup have completed.
+	if (packed && settings.CascadeCount > 1) {
+		probeSources.cascade1 = texCascade[write]->srv.get();
+		probeSources.cascade1Share = texCascadeShare[write]->srv.get();
+		probeSources.cascadeStrength = settings.Strength;
+	}
 	packedReady = packed;
 	ambientReady = packed && ambientActive;
 	lastTracedAO = packed && cb.DetailAO != 0;
